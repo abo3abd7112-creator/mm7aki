@@ -39,9 +39,8 @@ local CurrentATMIndex = 1
 local PickingTarget = nil
 local Handles = {}
 local LastClick = {}
-local SpeedLevel = 10
-local MinSpeed = 1
-local MaxSpeed = 250
+local ManualStepIndex = 1
+local StepDelays = {0.80, 0.75, 0.30, 0.25, 0.14, 0.10, 0.06, 0.05}
 local UndergroundEnabled = true
 local CustomOffset = -17.50
 local HalfMeter = 1.75
@@ -50,7 +49,6 @@ local SavedGroundY = nil
 local LockLoop = nil
 local CachedParts = {}
 local CachedPrompts = {}
-local GuiLabels = {}
 local ReadLabels = {}
 local ClickLabels = {}
 local MoneyLabels = {}
@@ -71,11 +69,9 @@ task.wait(0.4)
 RefreshCharacterParts(char)
 end)
 local function GetClickDelay()
-if SpeedLevel >= 200 then
-return 0.04
-end
-local t = (SpeedLevel - MinSpeed) / (200 - MinSpeed)
-return math.max(0.04, 0.55 * ((1 - t) ^ 2.2))
+local d = StepDelays[ManualStepIndex] or 0.30
+local jitter = (math.random() * 0.04) - 0.02
+return math.max(0.03, d + jitter)
 end
 local Px = {
 Bg = Color3.fromRGB(8, 8, 10),
@@ -97,6 +93,7 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ATM_FullSystem"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.DisplayOrder = 999
 ScreenGui.Parent = CoreGui
 local function ApplyPixelBorder(obj, color, thickness)
@@ -173,6 +170,7 @@ ReadBox.Size = UDim2.new(0, 400, 0, 60)
 ReadBox.Position = UDim2.new(0.5, -208, 0.7, 5)
 ReadBox.BackgroundColor3 = Px.Green
 ReadBox.BackgroundTransparency = 0.85
+ReadBox.ZIndex = 10
 ReadBox.Parent = ScreenGui
 ApplyPixelBorder(ReadBox, Px.Green, 2)
 SetupBox(ReadBox, true, true)
@@ -182,6 +180,7 @@ ClickBox.Size = UDim2.new(0, 816, 0, 414)
 ClickBox.Position = UDim2.new(0.5, -406, 0.3, -86)
 ClickBox.BackgroundColor3 = Px.Cyan
 ClickBox.BackgroundTransparency = 0.88
+ClickBox.ZIndex = 10
 ClickBox.Parent = ScreenGui
 ApplyPixelBorder(ClickBox, Px.Cyan, 2)
 SetupBox(ClickBox, true, true)
@@ -191,6 +190,7 @@ MoneyBox.Size = UDim2.new(0, 160, 0, 45)
 MoneyBox.Position = UDim2.new(0.8, 0, 0.4, 0)
 MoneyBox.BackgroundColor3 = Px.Pink
 MoneyBox.BackgroundTransparency = 0.85
+MoneyBox.ZIndex = 10
 MoneyBox.Parent = ScreenGui
 ApplyPixelBorder(MoneyBox, Px.Pink, 2)
 SetupBox(MoneyBox, true, true)
@@ -203,14 +203,15 @@ ToggleMenuBtn.Text = "[ إخفاء القائمة ]"
 ToggleMenuBtn.Font = Px.Font
 ToggleMenuBtn.TextColor3 = Px.Gold
 ToggleMenuBtn.TextSize = 13
-ToggleMenuBtn.ZIndex = 30
+ToggleMenuBtn.ZIndex = 50
 ToggleMenuBtn.Parent = ScreenGui
 ApplyPixelBorder(ToggleMenuBtn, Px.Gold, 2)
 SetupBox(ToggleMenuBtn, false, false)
 local MainContainer = Instance.new("Frame")
-MainContainer.Size = UDim2.new(0, 415, 0, 554)
+MainContainer.Size = UDim2.new(0, 425, 0, 610)
 MainContainer.Position = UDim2.new(0.02, 0, 0.13, 0)
 MainContainer.BackgroundColor3 = Px.Bg
+MainContainer.ZIndex = 30
 MainContainer.Parent = ScreenGui
 ApplyPixelBorder(MainContainer, Px.BorderLight, 3)
 SetupBox(MainContainer, false, false)
@@ -234,7 +235,7 @@ TopTitle.TextSize = 15
 TopTitle.TextXAlignment = Enum.TextXAlignment.Right
 TopTitle.Parent = TopBar
 local StatusBox = Instance.new("Frame")
-StatusBox.Size = UDim2.new(0, 210, 0, 24)
+StatusBox.Size = UDim2.new(0, 215, 0, 24)
 StatusBox.Position = UDim2.new(0, 8, 0.5, -12)
 StatusBox.BackgroundColor3 = Px.BtnShadow
 StatusBox.Parent = TopBar
@@ -243,32 +244,32 @@ local StatusLabel = Instance.new("TextLabel")
 StatusLabel.Size = UDim2.new(1, -8, 1, 0)
 StatusLabel.Position = UDim2.new(0, 4, 0, 0)
 StatusLabel.BackgroundTransparency = 1
-StatusLabel.Text = "الحالة: تجميع تحت الأرض"
+StatusLabel.Text = "الحالة: تحكم يدوي (8 ضغطات)"
 StatusLabel.Font = Px.Font
 StatusLabel.TextColor3 = Px.Cyan
 StatusLabel.TextSize = 11
 StatusLabel.Parent = StatusBox
 local LeftPanel = Instance.new("Frame")
-LeftPanel.Size = UDim2.new(0, 215, 1, -46)
+LeftPanel.Size = UDim2.new(0, 225, 1, -46)
 LeftPanel.Position = UDim2.new(0, 8, 0, 41)
 LeftPanel.BackgroundColor3 = Px.Panel
 LeftPanel.Parent = MainContainer
 ApplyPixelBorder(LeftPanel, Px.BorderLight, 2)
 local RightPanel = Instance.new("Frame")
 RightPanel.Size = UDim2.new(0, 176, 1, -46)
-RightPanel.Position = UDim2.new(0, 231, 0, 41)
+RightPanel.Position = UDim2.new(0, 241, 0, 41)
 RightPanel.BackgroundColor3 = Px.Panel
 RightPanel.Parent = MainContainer
 ApplyPixelBorder(RightPanel, Px.BorderLight, 2)
 local function CreateBtn(parent, text, yPos, color)
 local shadow = Instance.new("Frame")
-shadow.Size = UDim2.new(0.92, 0, 0, 28)
+shadow.Size = UDim2.new(0.92, 0, 0, 26)
 shadow.Position = UDim2.new(0.04, 0, 0, yPos + 3)
 shadow.BackgroundColor3 = Px.BtnShadow
 shadow.BorderSizePixel = 0
 shadow.Parent = parent
 local btn = Instance.new("TextButton")
-btn.Size = UDim2.new(0.92, 0, 0, 28)
+btn.Size = UDim2.new(0.92, 0, 0, 26)
 btn.Position = UDim2.new(0.04, 0, 0, yPos)
 btn.BackgroundColor3 = color or Px.Btn
 btn.Text = text
@@ -279,85 +280,123 @@ btn.AutoButtonColor = false
 btn.ZIndex = 3
 btn.Parent = parent
 ApplyPixelBorder(btn, Px.BorderLight, 2)
-btn.MouseButton1Down:Connect(function()
-btn.Position = UDim2.new(0.04, 0, 0, yPos + 2)
-end)
-btn.MouseButton1Up:Connect(function()
-btn.Position = UDim2.new(0.04, 0, 0, yPos)
-end)
-btn.MouseLeave:Connect(function()
-btn.Position = UDim2.new(0.04, 0, 0, yPos)
-end)
+btn.MouseButton1Down:Connect(function() btn.Position = UDim2.new(0.04, 0, 0, yPos + 2) end)
+btn.MouseButton1Up:Connect(function() btn.Position = UDim2.new(0.04, 0, 0, yPos) end)
+btn.MouseLeave:Connect(function() btn.Position = UDim2.new(0.04, 0, 0, yPos) end)
 return btn
 end
 local ToggleBtn = CreateBtn(LeftPanel, "تشغيل السكربت: مطفي", 8, Px.Red)
-local SpeedControlFrame = Instance.new("Frame")
-SpeedControlFrame.Size = UDim2.new(0.92, 0, 0, 56)
-SpeedControlFrame.Position = UDim2.new(0.04, 0, 0, 44)
-SpeedControlFrame.BackgroundColor3 = Px.Header
-SpeedControlFrame.Parent = LeftPanel
-ApplyPixelBorder(SpeedControlFrame, Px.Cyan, 2)
-local SpeedDisplayLabel = Instance.new("TextLabel")
-SpeedDisplayLabel.Size = UDim2.new(1, 0, 0, 22)
-SpeedDisplayLabel.Position = UDim2.new(0, 0, 0, 2)
-SpeedDisplayLabel.BackgroundTransparency = 1
-SpeedDisplayLabel.Text = "سرعة النقر: " .. SpeedLevel .. "x"
-SpeedDisplayLabel.Font = Px.Font
-SpeedDisplayLabel.TextColor3 = Px.Cyan
-SpeedDisplayLabel.TextSize = 11
-SpeedDisplayLabel.Parent = SpeedControlFrame
-local function UpdateSpeedUI()
-if SpeedLevel >= MaxSpeed then
-SpeedDisplayLabel.Text = "السرعة: 250x (أوتو)"
-SpeedDisplayLabel.TextColor3 = Px.Gold
+local CustomClickPanel = Instance.new("Frame")
+CustomClickPanel.Size = UDim2.new(0.92, 0, 0, 160)
+CustomClickPanel.Position = UDim2.new(0.04, 0, 0, 42)
+CustomClickPanel.BackgroundColor3 = Px.Header
+CustomClickPanel.Parent = LeftPanel
+ApplyPixelBorder(CustomClickPanel, Px.Gold, 2)
+local PanelHeader = Instance.new("TextLabel")
+PanelHeader.Size = UDim2.new(1, 0, 0, 20)
+PanelHeader.Position = UDim2.new(0, 0, 0, 2)
+PanelHeader.BackgroundTransparency = 1
+PanelHeader.Text = "وزنية كل ضغطة (8 ضغطات)"
+PanelHeader.Font = Px.Font
+PanelHeader.TextColor3 = Px.Gold
+PanelHeader.TextSize = 11
+PanelHeader.Parent = CustomClickPanel
+local StepValueLabels = {}
+local function RefreshStepUI(idx)
+if StepValueLabels[idx] then
+StepValueLabels[idx].Text = string.format("%.2f ث", StepDelays[idx])
+if StepDelays[idx] >= 0.50 then
+StepValueLabels[idx].TextColor3 = Px.Red
+elseif StepDelays[idx] >= 0.18 then
+StepValueLabels[idx].TextColor3 = Px.Gold
 else
-SpeedDisplayLabel.Text = "سرعة النقر: " .. SpeedLevel .. "x"
-SpeedDisplayLabel.TextColor3 = Px.Cyan
+StepValueLabels[idx].TextColor3 = Px.Green
 end
 end
-local function ChangeSpeed(delta)
-local newSpeed = math.clamp(SpeedLevel + delta, MinSpeed, MaxSpeed)
-if newSpeed ~= SpeedLevel then
-SpeedLevel = newSpeed
-UpdateSpeedUI()
-StatusLabel.Text = SpeedLevel >= MaxSpeed and "السرعة: 250x (أقوى أوتو)" or ("السرعة: " .. SpeedLevel .. "x")
-else
-StatusLabel.Text = delta > 0 and "وصلت للحد الأقصى (250x)" or "وصلت لأبطأ سرعة (1x)"
 end
-end
-local speedSteps = {
-{label = "-10", delta = -10, color = Px.Red},
-{label = "-5", delta = -5, color = Px.Red},
-{label = "-1", delta = -1, color = Px.Red},
-{label = "+1", delta = 1, color = Px.Green},
-{label = "+5", delta = 5, color = Px.Green},
-{label = "+10", delta = 10, color = Px.Green}
-}
-for i, step in ipairs(speedSteps) do
-local sBtn = Instance.new("TextButton")
-sBtn.Size = UDim2.new(1 / 6, -2, 0, 26)
-sBtn.Position = UDim2.new((i - 1) / 6, 1, 0, 26)
-sBtn.BackgroundColor3 = step.color
-sBtn.Text = step.label
-sBtn.Font = Px.Font
-sBtn.TextColor3 = Px.Text
-sBtn.TextSize = 10
-sBtn.Parent = SpeedControlFrame
-ApplyPixelBorder(sBtn, Px.BorderLight, 1)
-sBtn.MouseButton1Click:Connect(function()
-ChangeSpeed(step.delta)
+for i = 1, 8 do
+local rowY = 22 + ((i - 1) * 17)
+local nameLbl = Instance.new("TextLabel")
+nameLbl.Size = UDim2.new(0, 62, 0, 15)
+nameLbl.Position = UDim2.new(0, 4, 0, rowY)
+nameLbl.BackgroundTransparency = 1
+nameLbl.Text = "ضغطة " .. i .. ":"
+nameLbl.Font = Px.Font
+nameLbl.TextColor3 = Px.Text
+nameLbl.TextSize = 10
+nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+nameLbl.Parent = CustomClickPanel
+local minusBig = Instance.new("TextButton")
+minusBig.Size = UDim2.new(0, 24, 0, 15)
+minusBig.Position = UDim2.new(0, 66, 0, rowY)
+minusBig.BackgroundColor3 = Px.Red
+minusBig.Text = "-.1"
+minusBig.Font = Px.Font
+minusBig.TextColor3 = Px.Text
+minusBig.TextSize = 9
+minusBig.Parent = CustomClickPanel
+local minusSmall = Instance.new("TextButton")
+minusSmall.Size = UDim2.new(0, 24, 0, 15)
+minusSmall.Position = UDim2.new(0, 92, 0, rowY)
+minusSmall.BackgroundColor3 = Px.Purple
+minusSmall.Text = "-.02"
+minusSmall.Font = Px.Font
+minusSmall.TextColor3 = Px.Text
+minusSmall.TextSize = 8
+minusSmall.Parent = CustomClickPanel
+local valLbl = Instance.new("TextLabel")
+valLbl.Size = UDim2.new(0, 44, 0, 15)
+valLbl.Position = UDim2.new(0, 118, 0, rowY)
+valLbl.BackgroundTransparency = 1
+valLbl.Font = Px.Font
+valLbl.TextSize = 10
+valLbl.Parent = CustomClickPanel
+StepValueLabels[i] = valLbl
+RefreshStepUI(i)
+local plusSmall = Instance.new("TextButton")
+plusSmall.Size = UDim2.new(0, 24, 0, 15)
+plusSmall.Position = UDim2.new(0, 164, 0, rowY)
+plusSmall.BackgroundColor3 = Px.Cyan
+plusSmall.Text = "+.02"
+plusSmall.Font = Px.Font
+plusSmall.TextColor3 = Px.BtnShadow
+plusSmall.TextSize = 8
+plusSmall.Parent = CustomClickPanel
+local plusBig = Instance.new("TextButton")
+plusBig.Size = UDim2.new(0, 22, 0, 15)
+plusBig.Position = UDim2.new(0, 190, 0, rowY)
+plusBig.BackgroundColor3 = Px.Green
+plusBig.Text = "+.1"
+plusBig.Font = Px.Font
+plusBig.TextColor3 = Px.Text
+plusBig.TextSize = 9
+plusBig.Parent = CustomClickPanel
+minusBig.MouseButton1Click:Connect(function()
+StepDelays[i] = math.clamp(math.floor((StepDelays[i] - 0.10) * 100 + 0.5) / 100, 0.03, 2.00)
+RefreshStepUI(i)
+end)
+minusSmall.MouseButton1Click:Connect(function()
+StepDelays[i] = math.clamp(math.floor((StepDelays[i] - 0.02) * 100 + 0.5) / 100, 0.03, 2.00)
+RefreshStepUI(i)
+end)
+plusSmall.MouseButton1Click:Connect(function()
+StepDelays[i] = math.clamp(math.floor((StepDelays[i] + 0.02) * 100 + 0.5) / 100, 0.03, 2.00)
+RefreshStepUI(i)
+end)
+plusBig.MouseButton1Click:Connect(function()
+StepDelays[i] = math.clamp(math.floor((StepDelays[i] + 0.10) * 100 + 0.5) / 100, 0.03, 2.00)
+RefreshStepUI(i)
 end)
 end
-local UndergroundBtn = CreateBtn(LeftPanel, "تحت الأرض: شغال (مخفي)", 108, Px.Green)
+local UndergroundBtn = CreateBtn(LeftPanel, "تحت الأرض: شغال (مخفي)", 210, Px.Green)
 local HeightControlFrame = Instance.new("Frame")
-HeightControlFrame.Size = UDim2.new(0.92, 0, 0, 28)
-HeightControlFrame.Position = UDim2.new(0.04, 0, 0, 144)
+HeightControlFrame.Size = UDim2.new(0.92, 0, 0, 26)
+HeightControlFrame.Position = UDim2.new(0.04, 0, 0, 244)
 HeightControlFrame.BackgroundColor3 = Px.Header
 HeightControlFrame.Parent = LeftPanel
 ApplyPixelBorder(HeightControlFrame, Px.Purple, 2)
 local DownHalfBtn = Instance.new("TextButton")
 DownHalfBtn.Size = UDim2.new(0, 44, 1, 0)
-DownHalfBtn.Position = UDim2.new(0, 0, 0, 0)
 DownHalfBtn.BackgroundColor3 = Px.Purple
 DownHalfBtn.Text = "-0.5م"
 DownHalfBtn.Font = Px.Font
@@ -469,15 +508,14 @@ if root then root.CFrame = root.CFrame * CFrame.new(0, -HalfMeter, 0) end
 end
 StatusLabel.Text = "العمق: " .. string.format("%.2f", CustomOffset)
 end)
-local PickBuyBtn = CreateBtn(LeftPanel, "1. زر الشراء: محفوظ", 180, Px.Btn)
-local PickExpBtn = CreateBtn(LeftPanel, "2. زر الخبير: محفوظ", 216, Px.Btn)
-local PickWashBtn = CreateBtn(LeftPanel, "3. زر الغسيل: محفوظ", 252, Px.Btn)
-local NoclipBtn = CreateBtn(LeftPanel, "اختراق جدران: مطفي", 288, Px.Btn)
-local LockBtn = CreateBtn(LeftPanel, "قفل المربعات: مفتوح", 324, Px.Btn)
-local HideBtn = CreateBtn(LeftPanel, "إظهار / إخفاء المربعات", 360, Px.Btn)
-local SaveBtn = CreateBtn(LeftPanel, "حفظ الوزنية والأزرار", 396, Px.Green)
-local CopyDataBtn = CreateBtn(LeftPanel, "نسخ الوزنيات لإرسالها", 432, Px.Btn)
-local ResetBtn = CreateBtn(LeftPanel, "تصفير الصرافات (1)", 468, Px.Gold)
+local PickBuyBtn = CreateBtn(LeftPanel, "1. زر الشراء: محفوظ", 278, Px.Btn)
+local PickExpBtn = CreateBtn(LeftPanel, "2. زر الخبير: محفوظ", 312, Px.Btn)
+local PickWashBtn = CreateBtn(LeftPanel, "3. زر الغسيل: محفوظ", 346, Px.Btn)
+local NoclipBtn = CreateBtn(LeftPanel, "اختراق جدران: مطفي", 380, Px.Btn)
+local LockBtn = CreateBtn(LeftPanel, "قفل المربعات: مفتوح", 414, Px.Btn)
+local HideBtn = CreateBtn(LeftPanel, "إظهار / إخفاء المربعات", 448, Px.Btn)
+local SaveBtn = CreateBtn(LeftPanel, "حفظ الوزنية والأزرار", 482, Px.Green)
+local ResetBtn = CreateBtn(LeftPanel, "تصفير الصرافات (1)", 516, Px.Gold)
 ResetBtn.TextColor3 = Px.BtnShadow
 local TpHeader = Instance.new("TextLabel")
 TpHeader.Size = UDim2.new(0.92, 0, 0, 24)
@@ -527,11 +565,7 @@ NoclipEnabled = not NoclipEnabled
 NoclipBtn.Text = NoclipEnabled and "اختراق جدران: شغال" or "اختراق جدران: مطفي"
 NoclipBtn.BackgroundColor3 = NoclipEnabled and Px.Green or Px.Btn
 RefreshCharacterParts(LocalPlayer.Character)
-if NoclipEnabled or UndergroundEnabled then
-SetCharacterCollision(false)
-else
-SetCharacterCollision(true)
-end
+SetCharacterCollision(not (NoclipEnabled or UndergroundEnabled))
 end)
 local function BuildConfigTable()
 return {
@@ -542,7 +576,7 @@ ClickSize = {ClickBox.Size.X.Offset, ClickBox.Size.Y.Offset},
 MoneyPos = {MoneyBox.Position.X.Scale, MoneyBox.Position.X.Offset, MoneyBox.Position.Y.Scale, MoneyBox.Position.Y.Offset},
 MoneySize = {MoneyBox.Size.X.Offset, MoneyBox.Size.Y.Offset},
 Buttons = SavedData,
-SpeedLevel = SpeedLevel,
+StepDelays = StepDelays,
 CustomOffset = CustomOffset,
 UndergroundEnabled = UndergroundEnabled
 }
@@ -551,45 +585,36 @@ local function SaveConfig()
 local json = HttpService:JSONEncode(BuildConfigTable())
 if writefile then
 writefile(SaveFileName, json)
-StatusLabel.Text = "تم حفظ الإعدادات!"
-else
-StatusLabel.Text = "استخدم زر النسخ"
+StatusLabel.Text = "تم حفظ الوزنيات!"
 end
 end
-CopyDataBtn.MouseButton1Click:Connect(function()
-local json = HttpService:JSONEncode(BuildConfigTable())
-if setclipboard then
-setclipboard(json)
-StatusLabel.Text = "تم نسخ الوزنيات!"
-end
-end)
 local function LoadConfig()
 if isfile and isfile(SaveFileName) then
-local ok, data = pcall(function()
-return HttpService:JSONDecode(readfile(SaveFileName))
-end)
+local ok, data = pcall(function() return HttpService:JSONDecode(readfile(SaveFileName)) end)
 if ok and data then
 if data.ReadPos and #data.ReadPos >= 4 then
 ReadBox.Position = UDim2.new(data.ReadPos[1], data.ReadPos[2], data.ReadPos[3], data.ReadPos[4])
 end
 if data.ReadSize and #data.ReadSize >= 2 then
-ReadBox.Size = UDim2.new(0, data.ReadSize[1], 0, data.ReadSize[2])
+ReadBox.Size = UDim2.new(0, math.max(60, data.ReadSize[1]), 0, math.max(30, data.ReadSize[2]))
 end
 if data.ClickPos and #data.ClickPos >= 4 then
 ClickBox.Position = UDim2.new(data.ClickPos[1], data.ClickPos[2], data.ClickPos[3], data.ClickPos[4])
 end
 if data.ClickSize and #data.ClickSize >= 2 then
-ClickBox.Size = UDim2.new(0, data.ClickSize[1], 0, data.ClickSize[2])
+ClickBox.Size = UDim2.new(0, math.max(100, data.ClickSize[1]), 0, math.max(60, data.ClickSize[2]))
 end
 if data.MoneyPos and #data.MoneyPos >= 4 then
 MoneyBox.Position = UDim2.new(data.MoneyPos[1], data.MoneyPos[2], data.MoneyPos[3], data.MoneyPos[4])
 end
 if data.MoneySize and #data.MoneySize >= 2 then
-MoneyBox.Size = UDim2.new(0, data.MoneySize[1], 0, data.MoneySize[2])
+MoneyBox.Size = UDim2.new(0, math.max(60, data.MoneySize[1]), 0, math.max(25, data.MoneySize[2]))
 end
-if data.SpeedLevel then
-SpeedLevel = math.clamp(data.SpeedLevel, MinSpeed, MaxSpeed)
-UpdateSpeedUI()
+if data.StepDelays and #data.StepDelays == 8 then
+for i = 1, 8 do
+StepDelays[i] = data.StepDelays[i]
+RefreshStepUI(i)
+end
 end
 if data.CustomOffset then
 CustomOffset = data.CustomOffset
@@ -608,7 +633,7 @@ end
 LoadConfig()
 UserInputService.InputBegan:Connect(function(input)
 if not PickingTarget then return end
-if input.UserInputType == Enum.UserInputType.Touch then
+if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 local pos = input.Position
 SavedData[PickingTarget] = {X = pos.X, Y = pos.Y}
 if PickingTarget == "BuyBtn" then PickBuyBtn.Text = "1. زر الشراء: محفوظ" end
@@ -618,18 +643,9 @@ StatusLabel.Text = "تم الحفظ (" .. math.floor(pos.X) .. "," .. math.floor
 PickingTarget = nil
 end
 end)
-PickBuyBtn.MouseButton1Click:Connect(function()
-PickingTarget = "BuyBtn"
-StatusLabel.Text = "المس زر الشراء الآن..."
-end)
-PickExpBtn.MouseButton1Click:Connect(function()
-PickingTarget = "ExpertBtn"
-StatusLabel.Text = "المس زر الخبير الآن..."
-end)
-PickWashBtn.MouseButton1Click:Connect(function()
-PickingTarget = "WashBtn"
-StatusLabel.Text = "المس زر الغسيل الآن..."
-end)
+PickBuyBtn.MouseButton1Click:Connect(function() PickingTarget = "BuyBtn" StatusLabel.Text = "المس زر الشراء الآن..." end)
+PickExpBtn.MouseButton1Click:Connect(function() PickingTarget = "ExpertBtn" StatusLabel.Text = "المس زر الخبير الآن..." end)
+PickWashBtn.MouseButton1Click:Connect(function() PickingTarget = "WashBtn" StatusLabel.Text = "المس زر الغسيل الآن..." end)
 LockBtn.MouseButton1Click:Connect(function()
 IsLocked = not IsLocked
 ReadBox.Active, ClickBox.Active, MoneyBox.Active = not IsLocked, not IsLocked, not IsLocked
@@ -639,17 +655,16 @@ LockBtn.BackgroundColor3 = IsLocked and Px.Gold or Px.Btn
 LockBtn.TextColor3 = IsLocked and Px.BtnShadow or Px.Text
 end)
 HideBtn.MouseButton1Click:Connect(function()
-ReadBox.Visible = not ReadBox.Visible
-ClickBox.Visible = not ClickBox.Visible
-MoneyBox.Visible = not MoneyBox.Visible
+local nextState = not ReadBox.Visible
+ReadBox.Visible = nextState
+ClickBox.Visible = nextState
+MoneyBox.Visible = nextState
 end)
 SaveBtn.MouseButton1Click:Connect(SaveConfig)
-ResetBtn.MouseButton1Click:Connect(function()
-CurrentATMIndex = 1
-StatusLabel.Text = "تم التصفير لصرافة 1"
-end)
+ResetBtn.MouseButton1Click:Connect(function() CurrentATMIndex = 1 StatusLabel.Text = "تم التصفير لصرافة 1" end)
 local function ResetCycleState()
 IsHackingPhase = false
+ManualStepIndex = 1
 table.clear(LastClick)
 end
 ToggleBtn.MouseButton1Click:Connect(function()
@@ -657,23 +672,14 @@ IsRunning = not IsRunning
 ResetCycleState()
 ToggleBtn.Text = IsRunning and "تشغيل السكربت: شغال" or "تشغيل السكربت: مطفي"
 ToggleBtn.BackgroundColor3 = IsRunning and Px.Green or Px.Red
-if not IsRunning then
-StatusLabel.Text = "الحالة: متوقف"
-end
+if not IsRunning then StatusLabel.Text = "الحالة: متوقف" end
 end)
 local function IsHackTool(tool)
 if not tool or not tool:IsA("Tool") then return false end
 local n = string.lower(tool.Name)
-return string.find(n, "hack")
-or string.find(n, "usb")
-or string.find(n, "laptop")
-or string.find(n, "device")
-or string.find(n, "chip")
-or string.find(n, "card")
-or string.find(n, "اختراق")
-or string.find(n, "جهاز")
-or string.find(n, "تهكير")
-or string.find(n, "فلاش")
+return string.find(n, "hack") or string.find(n, "usb") or string.find(n, "laptop")
+or string.find(n, "device") or string.find(n, "chip") or string.find(n, "card")
+or string.find(n, "اختراق") or string.find(n, "جهاز") or string.find(n, "تهكير") or string.find(n, "فلاش")
 end
 local function HasHackTool()
 local char = LocalPlayer.Character
@@ -681,18 +687,12 @@ local backpack = LocalPlayer:FindFirstChild("Backpack")
 local anyTool = false
 if char then
 for _, item in ipairs(char:GetChildren()) do
-if item:IsA("Tool") then
-if IsHackTool(item) then return true end
-anyTool = true
-end
+if item:IsA("Tool") then if IsHackTool(item) then return true end anyTool = true end
 end
 end
 if backpack then
 for _, item in ipairs(backpack:GetChildren()) do
-if item:IsA("Tool") then
-if IsHackTool(item) then return true end
-anyTool = true
-end
+if item:IsA("Tool") then if IsHackTool(item) then return true end anyTool = true end
 end
 end
 return anyTool
@@ -702,46 +702,25 @@ local char = LocalPlayer.Character
 local hum = char and char:FindFirstChildOfClass("Humanoid")
 local backpack = LocalPlayer:FindFirstChild("Backpack")
 if not char or not hum then return false end
-for _, item in ipairs(char:GetChildren()) do
-if IsHackTool(item) then return true end
-end
+for _, item in ipairs(char:GetChildren()) do if IsHackTool(item) then return true end end
 if backpack then
-for _, tool in ipairs(backpack:GetChildren()) do
-if IsHackTool(tool) then
-hum:EquipTool(tool)
-return true
+for _, tool in ipairs(backpack:GetChildren()) do if IsHackTool(tool) then hum:EquipTool(tool) return true end end
+for _, tool in ipairs(backpack:GetChildren()) do if tool:IsA("Tool") then hum:EquipTool(tool) return true end end
 end
-end
-for _, tool in ipairs(backpack:GetChildren()) do
-if tool:IsA("Tool") then
-hum:EquipTool(tool)
-return true
-end
-end
-end
-for _, item in ipairs(char:GetChildren()) do
-if item:IsA("Tool") then return true end
-end
+for _, item in ipairs(char:GetChildren()) do if item:IsA("Tool") then return true end end
 return false
 end
 local function RebuildPromptCache()
 table.clear(CachedPrompts)
 for _, v in ipairs(workspace:GetDescendants()) do
-if v:IsA("ProximityPrompt") then
-table.insert(CachedPrompts, v)
-end
+if v:IsA("ProximityPrompt") then table.insert(CachedPrompts, v) end
 end
 end
 local function GetPromptPosition(prompt)
 local p = prompt.Parent
 if not p then return nil end
-if p:IsA("Attachment") then
-return p.WorldPosition
-elseif p:IsA("BasePart") then
-return p.Position
-elseif p:IsA("Model") then
-local part = p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)
-return part and part.Position or nil
+if p:IsA("Attachment") then return p.WorldPosition
+elseif p:IsA("BasePart") then return p.Position
 else
 local part = p:FindFirstChildWhichIsA("BasePart", true)
 return part and part.Position or nil
@@ -751,9 +730,7 @@ local function GetNearestPrompt(maxDist, filterType)
 local char = LocalPlayer.Character
 local hrp = char and char:FindFirstChild("HumanoidRootPart")
 if not hrp then return nil end
-if #CachedPrompts == 0 then
-RebuildPromptCache()
-end
+if #CachedPrompts == 0 then RebuildPromptCache() end
 local nearest, shortest = nil, maxDist or 65
 for _, v in ipairs(CachedPrompts) do
 if v and v.Parent and v.Enabled then
@@ -765,15 +742,9 @@ local effectiveDist = math.min(totalDist, horizDist + math.abs(hrp.Position.Y - 
 if effectiveDist <= shortest or horizDist <= 28 then
 local txt = string.lower((v.ActionText or "") .. " " .. (v.ObjectText or "") .. " " .. (v.Parent and v.Parent.Name or ""))
 local valid = true
-if filterType == "shop" then
-valid = not string.find(txt, "atm") and not string.find(txt, "صراف")
-elseif filterType == "atm" then
-valid = not string.find(txt, "shop") and not string.find(txt, "buy") and not string.find(txt, "شراء")
-end
-if valid and horizDist < shortest then
-shortest = horizDist
-nearest = v
-end
+if filterType == "shop" then valid = not string.find(txt, "atm") and not string.find(txt, "صراف")
+elseif filterType == "atm" then valid = not string.find(txt, "shop") and not string.find(txt, "buy") and not string.find(txt, "شراء") end
+if valid and horizDist < shortest then shortest = horizDist nearest = v end
 end
 end
 end
@@ -782,35 +753,37 @@ return nearest
 end
 local function FirePromptSafe(prompt)
 if not prompt or not prompt.Parent then return false end
-local oldHold = prompt.HoldDuration
-local oldLineOfSight = prompt.RequiresLineOfSight
-local oldMaxDist = prompt.MaxActivationDistance
-pcall(function()
-prompt.RequiresLineOfSight = false
-prompt.MaxActivationDistance = math.max(oldMaxDist, 100)
-end)
-if fireproximityprompt then
-pcall(function()
-fireproximityprompt(prompt)
-end)
-end
+local oldHold, oldLOS, oldDist = prompt.HoldDuration, prompt.RequiresLineOfSight, prompt.MaxActivationDistance
+pcall(function() prompt.RequiresLineOfSight = false prompt.MaxActivationDistance = math.max(oldDist, 100) end)
+if fireproximityprompt then pcall(function() fireproximityprompt(prompt) end) end
 pcall(function()
 prompt:InputHoldBegin()
-if oldHold and oldHold > 0 then
-task.wait(math.min(oldHold + 0.05, 1.5))
-else
-task.wait(0.05)
-end
+task.wait((oldHold and oldHold > 0) and math.min(oldHold + 0.05, 1.5) or 0.05)
 prompt:InputHoldEnd()
 end)
-pcall(function()
-prompt.RequiresLineOfSight = oldLineOfSight
-prompt.MaxActivationDistance = oldMaxDist
-end)
+pcall(function() prompt.RequiresLineOfSight = oldLOS prompt.MaxActivationDistance = oldDist end)
 return true
+end
+local function IsPointOverOurMenu(x, y)
+if MainContainer and MainContainer.Visible then
+local p = MainContainer.AbsolutePosition
+local s = MainContainer.AbsoluteSize
+if x >= p.X - 6 and x <= p.X + s.X + 6 and y >= p.Y - 6 and y <= p.Y + s.Y + 6 then
+return true
+end
+end
+if ToggleMenuBtn and ToggleMenuBtn.Visible then
+local p = ToggleMenuBtn.AbsolutePosition
+local s = ToggleMenuBtn.AbsoluteSize
+if x >= p.X - 6 and x <= p.X + s.X + 6 and y >= p.Y - 6 and y <= p.Y + s.Y + 6 then
+return true
+end
+end
+return false
 end
 local TouchFingerId = 9
 local function TouchAt(x, y)
+if IsPointOverOurMenu(x, y) then return end
 pcall(function()
 VirtualInputManager:SendTouchEvent(TouchFingerId, Enum.UserInputState.Begin.Value, x, y)
 VirtualInputManager:SendTouchEvent(TouchFingerId, Enum.UserInputState.End.Value, x, y)
@@ -819,12 +792,8 @@ end
 local function IsActuallyVisible(el)
 local curr = el
 while curr and curr ~= PlayerGui do
-if curr:IsA("GuiObject") and not curr.Visible then
-return false
-end
-if curr:IsA("ScreenGui") and not curr.Enabled then
-return false
-end
+if curr:IsA("GuiObject") and not curr.Visible then return false end
+if curr:IsA("ScreenGui") and not curr.Enabled then return false end
 curr = curr.Parent
 end
 return true
@@ -832,13 +801,10 @@ end
 local function IsInsideFast(el, zPos, zSize)
 if not el or not el.Parent or not el.Visible then return false end
 local c = el.AbsolutePosition + (el.AbsoluteSize * 0.5)
-if c.X < zPos.X or c.X > (zPos.X + zSize.X) or c.Y < zPos.Y or c.Y > (zPos.Y + zSize.Y) then
-return false
-end
+if c.X < zPos.X or c.X > (zPos.X + zSize.X) or c.Y < zPos.Y or c.Y > (zPos.Y + zSize.Y) then return false end
 return IsActuallyVisible(el)
 end
 local function ScanGuiZones()
-table.clear(GuiLabels)
 table.clear(ReadLabels)
 table.clear(ClickLabels)
 table.clear(MoneyLabels)
@@ -847,15 +813,9 @@ local cPos, cSize = ClickBox.AbsolutePosition, ClickBox.AbsoluteSize
 local mPos, mSize = MoneyBox.AbsolutePosition, MoneyBox.AbsoluteSize
 for _, obj in ipairs(PlayerGui:GetDescendants()) do
 if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and obj.Text ~= "" then
-table.insert(GuiLabels, obj)
-if IsInsideFast(obj, rPos, rSize) then
-table.insert(ReadLabels, obj)
-elseif IsInsideFast(obj, cPos, cSize) then
-table.insert(ClickLabels, obj)
-end
-if IsInsideFast(obj, mPos, mSize) then
-table.insert(MoneyLabels, obj)
-end
+if IsInsideFast(obj, rPos, rSize) then table.insert(ReadLabels, obj)
+elseif IsInsideFast(obj, cPos, cSize) then table.insert(ClickLabels, obj) end
+if IsInsideFast(obj, mPos, mSize) then table.insert(MoneyLabels, obj) end
 end
 end
 end
@@ -868,10 +828,7 @@ if string.find(obj.Text, "شراء") or string.find(txt, "buy") or string.find(t
 local targetBtn = obj
 local check = obj
 while check and check ~= PlayerGui do
-if check:IsA("GuiButton") then
-targetBtn = check
-break
-end
+if check:IsA("GuiButton") then targetBtn = check break end
 check = check.Parent
 end
 if targetBtn:IsA("GuiButton") and firesignal then
@@ -885,10 +842,7 @@ end
 end
 end
 local info = SavedData.BuyBtn
-if info and info.X and info.Y then
-TouchAt(info.X + inset.X, info.Y + inset.Y)
-return true
-end
+if info and info.X and info.Y then TouchAt(info.X + inset.X, info.Y + inset.Y) return true end
 return false
 end
 local function ClickExpertButtonOnly()
@@ -900,10 +854,7 @@ if string.find(obj.Text, "خبير") or string.find(txt, "expert") or string.fin
 local targetBtn = obj
 local check = obj
 while check and check ~= PlayerGui do
-if check:IsA("GuiButton") then
-targetBtn = check
-break
-end
+if check:IsA("GuiButton") then targetBtn = check break end
 check = check.Parent
 end
 if targetBtn:IsA("GuiButton") and firesignal then
@@ -917,39 +868,17 @@ end
 end
 end
 local info = SavedData.ExpertBtn
-if info and info.X and info.Y then
-TouchAt(info.X + inset.X, info.Y + inset.Y)
-return true
-end
+if info and info.X and info.Y then TouchAt(info.X + inset.X, info.Y + inset.Y) return true end
 return false
 end
 local function ClickScreenPoint(key)
-if key == "ExpertBtn" then
-return ClickExpertButtonOnly()
-elseif key == "BuyBtn" then
-return ClickBuyButtonAuto()
-end
+if key == "ExpertBtn" then return ClickExpertButtonOnly()
+elseif key == "BuyBtn" then return ClickBuyButtonAuto() end
 local info = SavedData[key]
 if not info or not info.X or not info.Y then return false end
 local inset = GuiService:GetGuiInset()
 TouchAt(info.X + inset.X, info.Y + inset.Y)
 return true
-end
-local function ReadMoneyInBox()
-local total = 0
-local found = false
-local zPos, zSize = MoneyBox.AbsolutePosition, MoneyBox.AbsoluteSize
-for _, obj in ipairs(PlayerGui:GetDescendants()) do
-if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and obj.Text ~= "" and IsInsideFast(obj, zPos, zSize) then
-local clean = string.gsub(obj.Text, "[,%s$]", "")
-local num = tonumber(string.match(clean, "%d+"))
-if num then
-total = total + num
-found = true
-end
-end
-end
-return found and total or nil
 end
 local function CountHackWords()
 local count = 0
@@ -957,9 +886,7 @@ local zPos, zSize = ReadBox.AbsolutePosition, ReadBox.AbsoluteSize
 for _, obj in ipairs(PlayerGui:GetDescendants()) do
 if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible and obj.Text ~= "" and IsInsideFast(obj, zPos, zSize) then
 for word in string.gmatch(obj.Text, "%S+") do
-if #word >= 3 and #word <= 6 then
-count += 1
-end
+if #word >= 3 and #word <= 6 then count += 1 end
 end
 end
 end
@@ -969,10 +896,7 @@ local function ExactTouchFast(obj, inset)
 local targetBtn = obj
 local check = obj
 while check and check ~= PlayerGui do
-if check:IsA("GuiButton") then
-targetBtn = check
-break
-end
+if check:IsA("GuiButton") then targetBtn = check break end
 check = check.Parent
 end
 if targetBtn:IsA("GuiButton") and firesignal then
@@ -980,8 +904,12 @@ pcall(function() firesignal(targetBtn.MouseButton1Click) end)
 pcall(function() firesignal(targetBtn.Activated) end)
 return
 end
-local pos = obj.AbsolutePosition + (obj.AbsoluteSize * 0.5) + inset
+local jitterX = math.random(-5, 5)
+local jitterY = math.random(-5, 5)
+local pos = obj.AbsolutePosition + (obj.AbsoluteSize * 0.5) + inset + Vector2.new(jitterX, jitterY)
+if IsPointOverOurMenu(pos.X, pos.Y) then return end
 VirtualInputManager:SendTouchEvent(TouchFingerId, Enum.UserInputState.Begin.Value, pos.X, pos.Y)
+task.wait(0.015 + (math.random() * 0.02))
 VirtualInputManager:SendTouchEvent(TouchFingerId, Enum.UserInputState.End.Value, pos.X, pos.Y)
 end
 task.spawn(function()
@@ -992,7 +920,7 @@ local currentDelay = GetClickDelay()
 task.wait(currentDelay)
 if IsRunning and IsHackingPhase then
 local now = tick()
-if (now - LastScan) >= 0.45 or #ReadLabels == 0 or #ClickLabels == 0 then
+if (now - LastScan) >= 0.25 or #ReadLabels == 0 or #ClickLabels == 0 then
 ScanGuiZones()
 LastScan = now
 end
@@ -1011,17 +939,15 @@ end
 end
 if count > 0 then
 local inset = GuiService:GetGuiInset()
-local cooldown = SpeedLevel >= 150 and 0.25 or 1.2
 for _, obj in ipairs(ClickLabels) do
 if obj and obj.Parent and obj.Visible and obj.Text ~= "" then
 local clean = string.gsub(obj.Text, "%s+", "")
-if Targets[clean] and (not LastClick[obj] or (now - LastClick[obj]) > cooldown) then
+if Targets[clean] and (not LastClick[obj] or (now - LastClick[obj]) > 0.60) then
 LastClick[obj] = now
-Targets[clean] = nil
+StatusLabel.Text = "ضغطة " .. ManualStepIndex .. "/8 (" .. string.format("%.2f", StepDelays[ManualStepIndex]) .. "ث)"
 ExactTouchFast(obj, inset)
-if SpeedLevel < 150 then
+ManualStepIndex = (ManualStepIndex % 8) + 1
 break
-end
 end
 end
 end
@@ -1044,16 +970,11 @@ local bought = false
 for attempt = 1, 3 do
 if not IsRunning then return end
 local shopPrompt = GetNearestPrompt(65, "shop") or GetNearestPrompt(65)
-if shopPrompt then
-FirePromptSafe(shopPrompt)
-end
+if shopPrompt then FirePromptSafe(shopPrompt) end
 task.wait(0.6)
 ClickScreenPoint("BuyBtn")
 task.wait(0.7)
-if HasHackTool() then
-bought = true
-break
-end
+if HasHackTool() then bought = true break end
 end
 if not bought and not HasHackTool() then
 StatusLabel.Text = "فشل الشراء! تأكد من الفلوس أو زر الشراء"
@@ -1070,24 +991,18 @@ task.wait(0.75)
 EquipHackTool()
 task.wait(0.45)
 local prompt = GetNearestPrompt(65, "atm") or GetNearestPrompt(65)
-if not prompt then
-RebuildPromptCache()
-prompt = GetNearestPrompt(65, "atm") or GetNearestPrompt(65)
-end
+if not prompt then RebuildPromptCache() prompt = GetNearestPrompt(65, "atm") or GetNearestPrompt(65) end
 if not prompt then
 StatusLabel.Text = "صرافة " .. CurrentATMIndex .. " غير موجودة! تخطي..."
-CurrentATMIndex += 1
-if CurrentATMIndex > #Locations.ATMs then CurrentATMIndex = 1 end
+CurrentATMIndex = (CurrentATMIndex % #Locations.ATMs) + 1
 return
 end
 local promptText = string.lower((prompt.ActionText or "") .. " " .. (prompt.ObjectText or ""))
 if string.find(promptText, "robbed") or string.find(promptText, "cooldown") or string.find(promptText, "empty") or string.find(promptText, "مسروق") or string.find(promptText, "فارغ") then
 StatusLabel.Text = "صرافة " .. CurrentATMIndex .. " مسروقة! تخطي..."
-CurrentATMIndex += 1
-if CurrentATMIndex > #Locations.ATMs then CurrentATMIndex = 1 end
+CurrentATMIndex = (CurrentATMIndex % #Locations.ATMs) + 1
 return
 end
-local startMoney = ReadMoneyInBox()
 local started = false
 for openTry = 1, 2 do
 if not IsRunning then return end
@@ -1099,55 +1014,36 @@ local checkTime = 0
 while IsRunning and checkTime < 2.2 do
 task.wait(0.2)
 checkTime += 0.2
-if CountHackWords() > 0 then
-started = true
-break
-end
+if CountHackWords() > 0 then started = true break end
 end
 if started then break end
 end
 if not IsRunning then return end
 if not started then
 StatusLabel.Text = "صرافة " .. CurrentATMIndex .. " لم تفتح! تخطي..."
-CurrentATMIndex += 1
-if CurrentATMIndex > #Locations.ATMs then CurrentATMIndex = 1 end
+CurrentATMIndex = (CurrentATMIndex % #Locations.ATMs) + 1
 return
 end
-ResetCycleState()
-ScanGuiZones()
+StatusLabel.Text = "3. جاري تهكير صرافة (" .. CurrentATMIndex .. ")..."
 IsHackingPhase = true
-StatusLabel.Text = "3. اختراق صرافة " .. CurrentATMIndex .. "..."
-local emptyTicks = 0
-local maxHackTime = 0
-while IsRunning and maxHackTime < 30 do
-task.wait(0.3)
-maxHackTime += 0.3
-local currentMoney = ReadMoneyInBox()
-if startMoney and currentMoney and currentMoney > startMoney then
-break
-end
+local hackTimeout = 0
+while IsRunning and hackTimeout < 35 do
+task.wait(0.25)
+hackTimeout += 0.25
 if CountHackWords() == 0 then
-emptyTicks += 1
-if emptyTicks >= 4 then break end
-else
-emptyTicks = 0
+task.wait(0.35)
+if CountHackWords() == 0 then break end
 end
 end
-ResetCycleState()
+IsHackingPhase = false
 if not IsRunning then return end
-CurrentATMIndex += 1
-if CurrentATMIndex > #Locations.ATMs then
-CurrentATMIndex = 1
-end
-StatusLabel.Text = "تم التجميع! التالي: صرافة (" .. CurrentATMIndex .. ")..."
-task.wait(0.8)
+task.wait(0.4)
+CurrentATMIndex = (CurrentATMIndex % #Locations.ATMs) + 1
 end)
 if not ok then
-ResetCycleState()
-StatusLabel.Text = "إعادة ضبط تلقائية..."
-task.wait(1)
+IsHackingPhase = false
+task.wait(0.5)
 end
 end
 end
 end)
-
